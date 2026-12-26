@@ -126,9 +126,9 @@ function App() {
           </div>
 
           <div className="profile">
-            <div className="avatar">SR</div>
+            <div className="avatar">CA</div>
             <div className="profile-info">
-              <strong>Support Manager</strong>
+              <strong>Chethan Aparadapu</strong>
               <span>{role} Account</span>
             </div>
             <ChevronDown size={17} />
@@ -171,7 +171,7 @@ function App() {
               <span />
             </button>
 
-            <div className="topbar-avatar">SR</div>
+            <div className="topbar-avatar">CA</div>
           </div>
         </header>
 
@@ -179,7 +179,7 @@ function App() {
           <div className="welcome-section">
             <div>
               <span className="eyebrow">TICKETROUTER WORKSPACE</span>
-              <h2>Welcome back, Support Manager</h2>
+              <h2>Welcome back, Chethan Aparadapu</h2>
               <p>
                 Monitor support operations, ticket routing and team activity
                 from one place.
