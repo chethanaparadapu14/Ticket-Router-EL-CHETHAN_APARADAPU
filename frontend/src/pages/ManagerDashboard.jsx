@@ -25,7 +25,7 @@ import {
 
 const formatDate = (value) => {
   if (!value) return "—";
-  return new Date(value.replace(" ", "T") + "Z").toLocaleString();
+  return new Date(/Z$|[+-]\d\d:\d\d$/.test(value) ? value : value.replace(" ", "T") + "Z").toLocaleString();
 };
 
 function MetricCard({ title, value, subtitle, icon: Icon }) {
@@ -298,3 +298,4 @@ export default function ManagerDashboard() {
     </div>
   );
 }
+

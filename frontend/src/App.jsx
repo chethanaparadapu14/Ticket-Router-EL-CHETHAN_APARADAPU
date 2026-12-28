@@ -1,217 +1,71 @@
-import { useState } from "react";
-import {
-  LayoutDashboard,
-  Ticket,
-  Users,
-  UserRound,
-  Settings,
-  ChartNoAxesCombined,
-  Inbox,
-  PlusCircle,
-  Search,
-  Bell,
-  ChevronDown,
-  Menu,
-  X,
-  Headset,
-  Sparkles,
-} from "lucide-react";
-
+import { useEffect, useState } from "react";
+import { LayoutDashboard, Ticket, Users, Settings as SettingsIcon, ChartNoAxesCombined, Inbox, PlusCircle, Search, Menu, X, Headset, LogOut, UserRound, ShieldCheck, Bell } from "lucide-react";
 import ManagerDashboard from "./pages/ManagerDashboard";
-import AllTickets from "./pages/AllTickets";
 import SubmitTicket from "./pages/SubmitTicket";
-
+import { PersonalDashboard, TicketWorkspace, TeamPerformance, Reports, Settings, AccountSettings, Notifications } from "./pages/Workspace";
+import { login, register, getMe, logout, errorMessage, getHealth } from "./services/api";
 import "./App.css";
 
 const navigation = {
-  Manager: [
-    { label: "Overview", icon: LayoutDashboard },
-    { label: "All Tickets", icon: Ticket },
-    { label: "Team Performance", icon: Users },
-    { label: "Reports & Analytics", icon: ChartNoAxesCombined },
-    { label: "Settings", icon: Settings },
-  ],
-  Agent: [
-    { label: "My Workspace", icon: LayoutDashboard },
-    { label: "My Tickets", icon: Inbox },
-    { label: "All Tickets", icon: Ticket },
-  ],
-  Customer: [
-    { label: "My Dashboard", icon: LayoutDashboard },
-    { label: "My Tickets", icon: Ticket },
-    { label: "Submit Ticket", icon: PlusCircle },
-  ],
+  manager: [["Overview",LayoutDashboard],["All Tickets",Ticket],["Team Performance",Users],["Reports & Analytics",ChartNoAxesCombined],["Settings",SettingsIcon]],
+  agent: [["My Workspace",LayoutDashboard],["My Tickets",Inbox],["All Tickets",Ticket],["Account",UserRound]],
+  customer: [["My Dashboard",LayoutDashboard],["My Tickets",Ticket],["Submit Ticket",PlusCircle],["Account",UserRound]],
 };
-
-function App() {
-  const [role, setRole] = useState("Manager");
-  const [activePage, setActivePage] = useState("Overview");
-  const [sidebarOpen, setSidebarOpen] = useState(false);
-
-  const handleRoleChange = (event) => {
-    const nextRole = event.target.value;
-    setRole(nextRole);
-    setActivePage(navigation[nextRole][0].label);
-  };
-
-  return (
-    <div className="app-layout">
-
-      <aside className={`sidebar ${sidebarOpen ? "sidebar-open" : ""}`}>
-        <div className="brand">
-          <div className="brand-icon">
-            <Headset size={23} />
-          </div>
-          <div>
-            <h2>TicketRouter</h2>
-            <span>INTELLIGENT SUPPORT</span>
-          </div>
-          <button
-            className="mobile-close"
-            onClick={() => setSidebarOpen(false)}
-          >
-            <X size={20} />
-          </button>
-        </div>
-
-        <div className="workspace-label">WORKSPACE</div>
-
-        <div className="role-selector">
-          <label htmlFor="role-select">Current workspace</label>
-          <select
-            id="role-select"
-            value={role}
-            onChange={handleRoleChange}
-          >
-            <option>Manager</option>
-            <option>Agent</option>
-            <option>Customer</option>
-          </select>
-        </div>
-
-        <div className="nav-label">MENU</div>
-
-        <nav className="sidebar-nav">
-          {navigation[role].map((item) => {
-            const Icon = item.icon;
-
-            return (
-              <button
-                key={item.label}
-                className={`nav-item ${
-                  activePage === item.label ? "active" : ""
-                }`}
-                onClick={() => {
-                  setActivePage(item.label);
-                  setSidebarOpen(false);
-                }}
-              >
-                <Icon size={19} />
-                <span>{item.label}</span>
-              </button>
-            );
-          })}
-        </nav>
-
-        <div className="sidebar-bottom">
-          <div className="ai-status">
-            <div className="ai-status-icon">
-              <Sparkles size={18} />
-            </div>
-            <div>
-              <strong>AI Engine Active</strong>
-              <span>Model serving enabled</span>
-            </div>
-            <span className="status-dot" />
-          </div>
-
-          <div className="profile">
-            <div className="avatar">CA</div>
-            <div className="profile-info">
-              <strong>Chethan Aparadapu</strong>
-              <span>{role} Account</span>
-            </div>
-            <ChevronDown size={17} />
-          </div>
-        </div>
-      </aside>
-
-      {sidebarOpen && (
-        <div
-          className="sidebar-overlay"
-          onClick={() => setSidebarOpen(false)}
-        />
-      )}
-
-      <main className="main-area">
-        <header className="topbar">
-          <div className="topbar-left">
-            <button
-              className="mobile-menu"
-              onClick={() => setSidebarOpen(true)}
-            >
-              <Menu size={22} />
-            </button>
-
-            <div>
-              <span className="breadcrumb">Workspace / {role}</span>
-              <h1>{activePage}</h1>
-            </div>
-          </div>
-
-          <div className="topbar-actions">
-            <div className="search-box">
-              <Search size={17} />
-              <input placeholder="Search tickets..." />
-              <kbd>⌘ K</kbd>
-            </div>
-
-            <button className="notification-button">
-              <Bell size={19} />
-              <span />
-            </button>
-
-            <div className="topbar-avatar">CA</div>
-          </div>
-        </header>
-
-        <section className="page-content">
-          <div className="welcome-section">
-            <div>
-              <span className="eyebrow">TICKETROUTER WORKSPACE</span>
-              <h2>Welcome back, Chethan Aparadapu</h2>
-              <p>
-                Monitor support operations, ticket routing and team activity
-                from one place.
-              </p>
-            </div>
-
-            <div className="date-display">
-              <span>Today</span>
-              <strong>{new Date().toLocaleDateString("en-IN", {
-                day: "numeric",
-                month: "short",
-                year: "numeric",
-              })}</strong>
-            </div>
-          </div>
-
-          {role === "Manager" && activePage === "Overview" ? (
-            <ManagerDashboard />
-          ) : activePage === "All Tickets" && (role === "Manager" || role === "Agent") ? (
-            <AllTickets />
-          ) : role === "Customer" && activePage === "Submit Ticket" ? (
-            <SubmitTicket />
-          ) : (
-            <div className="placeholder-panel">
-              <h3>{activePage}</h3>
-              <p>This workspace section will be implemented in the next development phase.</p>
-            </div>
-          )}
-        </section>
-      </main>
-    </div>
-  );
+function Auth({onAuth}) {
+  const [signup,setSignup]=useState(false),[form,setForm]=useState({name:"",email:"",password:""}),[error,setError]=useState(""),[busy,setBusy]=useState(false);
+  const [health,setHealth]=useState("Connecting to API…");
+  useEffect(()=>{getHealth().then(r=>setHealth(r.api_version===2?"AI service ready":"Backend requires v2 deployment")).catch(()=>setHealth("API unavailable — retry shortly"));},[]);
+  async function submit(e){e.preventDefault();setError("");setBusy(true);try{const data=await (signup?register(form):login({email:form.email,password:form.password}));sessionStorage.setItem("ticketrouter_session",data.token);onAuth(data.user);}catch(e){setError(errorMessage(e));}finally{setBusy(false);}}
+  return <main className="auth-layout"><div className="auth-intro"><div className="brand"><div className="brand-icon"><Headset size={26}/></div><div><h2>TicketRouter</h2><span>INTELLIGENT SUPPORT</span></div></div><h1>Get support to the right team.</h1><p>Submit a request, track progress and manage support tickets with AI-powered routing.</p><div className="auth-status"><ShieldCheck size={18}/>{health}</div></div>
+    <section className="auth-card"><h2>{signup?"Create customer account":"Sign in"}</h2><p>{signup?"Create an account to track only your own requests.":"Use your customer, agent or manager account."}</p>
+      {error&&<div className="dashboard-error" role="alert">{error}</div>}
+      <form className="workspace-form" onSubmit={submit}>
+        {signup&&<label>Full name<input required minLength={2} maxLength={100} autoComplete="name" value={form.name} onChange={e=>setForm({...form,name:e.target.value})}/></label>}
+        <label>Email<input required type="email" autoComplete="username" value={form.email} onChange={e=>setForm({...form,email:e.target.value})}/></label>
+        <label>Password<input required type="password" autoComplete={signup?"new-password":"current-password"} minLength={signup?12:1} maxLength={128} value={form.password} onChange={e=>setForm({...form,password:e.target.value})}/></label>
+        <button className="primary-action" disabled={busy}>{busy?"Please wait…":signup?"Create account":"Sign in"}</button>
+      </form><button className="text-action" onClick={()=>{setSignup(!signup);setError("");}}>{signup?"Already registered? Sign in":"New customer? Create an account"}</button>
+      <p className="auth-note">College project demonstration. Use fictional ticket details. Staff accounts are managed by the administrator.</p>
+    </section>
+  </main>;
 }
-
+function App(){
+  const [user,setUser]=useState(null),[checking,setChecking]=useState(!!sessionStorage.getItem("ticketrouter_session")),[activePage,setActivePage]=useState(""),[sidebarOpen,setSidebarOpen]=useState(false),[search,setSearch]=useState(""),[searchTerm,setSearchTerm]=useState("");
+  function authenticated(u){setUser(u);setActivePage(navigation[u.role][0][0]);setChecking(false);setSearch("");setSearchTerm("");}
+  function clearSession(){sessionStorage.removeItem("ticketrouter_session");setUser(null);setChecking(false);}
+  useEffect(()=>{const expired=()=>clearSession();window.addEventListener("ticketrouter-session-expired",expired);
+    if(sessionStorage.getItem("ticketrouter_session"))getMe().then(authenticated).catch(clearSession);
+    return()=>window.removeEventListener("ticketrouter-session-expired",expired);
+  },[]);
+  async function signOut(){try{await logout();}catch(e){console.warn(errorMessage(e));}finally{clearSession();}}
+  function navigate(page){setActivePage(page);setSidebarOpen(false);setSearchTerm("");}
+  function searchSubmit(e){e.preventDefault();setSearchTerm(search.trim());setActivePage(user.role==="customer"?"My Tickets":"All Tickets");}
+  if(checking)return <main className="auth-layout"><div className="auth-card">Checking session…</div></main>;
+  if(!user)return <Auth onAuth={authenticated}/>;
+  const initials=user.name.split(/\s+/).slice(0,2).map(n=>n[0]).join("").toUpperCase();
+  const role=user.role[0].toUpperCase()+user.role.slice(1);
+  return <div className="app-layout">
+    <aside className={"sidebar"+(sidebarOpen?" sidebar-open":"")}>
+      <div className="brand"><div className="brand-icon"><Headset size={23}/></div><div><h2>TicketRouter</h2><span>INTELLIGENT SUPPORT</span></div><button className="mobile-close" aria-label="Close menu" onClick={()=>setSidebarOpen(false)}><X size={20}/></button></div>
+      <div className="workspace-label">WORKSPACE</div><div className="role-selector"><strong>{role} workspace</strong><span className="workspace-muted">{user.queue||"Signed-in account"}</span></div>
+      <div className="nav-label">MENU</div><nav className="sidebar-nav">{navigation[user.role].map(([label,Icon])=><button key={label} className={"nav-item"+(activePage===label?" active":"")} onClick={()=>navigate(label)}><Icon size={19}/><span>{label}</span></button>)}</nav>
+      <div className="sidebar-bottom"><div className="profile"><div className="avatar">{initials}</div><div className="profile-info"><strong>{user.name}</strong><span>{role} account</span></div></div><button className="nav-item" onClick={signOut}><LogOut size={19}/>Sign out</button></div>
+    </aside>
+    {sidebarOpen&&<div className="sidebar-overlay" onClick={()=>setSidebarOpen(false)}/>}
+    <main className="main-area"><header className="topbar"><div className="topbar-left"><button className="mobile-menu" aria-label="Open menu" onClick={()=>setSidebarOpen(true)}><Menu size={22}/></button><div><span className="breadcrumb">Workspace / {role}</span><h1>{activePage}</h1></div></div>
+      <div className="topbar-actions"><form className="search-box" onSubmit={searchSubmit}><Search size={17}/><input aria-label="Search tickets" value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search tickets…"/><button type="submit" className="text-action">Go</button></form><button className="notification-button" aria-label="Recent activity" title="Recent activity" onClick={()=>navigate("Recent Activity")}><Bell size={19}/></button><div className="topbar-avatar">{initials}</div></div></header>
+      <section className="page-content"><div className="welcome-section"><div><h2>Welcome, {user.name}</h2><p>{role} dashboard</p></div><div className="date-display"><span>Today</span><strong>{new Date().toLocaleDateString("en-IN",{day:"numeric",month:"short",year:"numeric"})}</strong></div></div>
+        {activePage==="Overview"&&<ManagerDashboard/>}
+        {(activePage==="My Dashboard"||activePage==="My Workspace")&&<PersonalDashboard user={user} onNavigate={navigate}/>}
+        {(activePage==="All Tickets"||activePage==="My Tickets")&&<TicketWorkspace key={activePage+searchTerm} user={user} mine={activePage==="My Tickets"} initialSearch={searchTerm}/>}
+        {activePage==="Submit Ticket"&&<SubmitTicket user={user}/>}
+        {activePage==="Team Performance"&&<TeamPerformance/>}
+        {activePage==="Reports & Analytics"&&<Reports/>}
+        {activePage==="Settings"&&<Settings onLogout={clearSession}/>}
+        {activePage==="Recent Activity"&&<Notifications/>}
+        {activePage==="Account"&&<AccountSettings onLogout={clearSession}/>}
+      </section>
+    </main>
+  </div>;
+}
 export default App;
