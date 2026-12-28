@@ -3,10 +3,10 @@ import { useState } from "react";
 import { Send, CheckCircle2, Sparkles, AlertCircle } from "lucide-react";
 import { createTicket } from "../services/api";
 
-export default function SubmitTicket() {
+export default function SubmitTicket({ user }) {
   const [form, setForm] = useState({
-    customer_name: "",
-    customer_email: "",
+    customer_name: user.name,
+    customer_email: user.email,
     subject: "",
     description: "",
     priority: "Medium",
@@ -30,8 +30,8 @@ export default function SubmitTicket() {
       const ticket = await createTicket(form);
       setResult(ticket);
       setForm({
-        customer_name: "",
-        customer_email: "",
+        customer_name: user.name,
+        customer_email: user.email,
         subject: "",
         description: "",
         priority: "Medium",
@@ -100,7 +100,7 @@ export default function SubmitTicket() {
                 minLength={2}
                 maxLength={100}
                 value={form.customer_name}
-                onChange={(e) => update("customer_name", e.target.value)}
+                readOnly
                 placeholder="Enter your full name"
               />
             </label>
@@ -111,7 +111,7 @@ export default function SubmitTicket() {
                 type="email"
                 maxLength={200}
                 value={form.customer_email}
-                onChange={(e) => update("customer_email", e.target.value)}
+                readOnly
                 placeholder="you@example.com"
               />
             </label>
@@ -169,3 +169,4 @@ export default function SubmitTicket() {
     </div>
   );
 }
+
