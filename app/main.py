@@ -1,11 +1,12 @@
 import os
+import hmac
 import json
 import time
 from collections import Counter, defaultdict
 from datetime import datetime, timezone, timedelta
 from contextlib import asynccontextmanager
 from threading import Lock
-from fastapi import FastAPI, Depends, HTTPException, Query, Request
+from fastapi import FastAPI, Depends, HTTPException, Query, Request, Header
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 from app.database import get_connection, init_db, import_legacy_tickets
@@ -22,7 +23,6 @@ def TicketPredictor():
 async def lifespan(app):
     init_db()
     bootstrap_manager()
-    import_legacy_tickets()
     app.state.predictor = TicketPredictor()
     yield
 
@@ -83,6 +83,50 @@ def health():
     return {"status": "healthy", "service": "TicketRouter", "api_version": 2,
             "model_loaded": hasattr(app.state, "predictor"),
             "storage": "postgresql" if os.getenv("DATABASE_URL") else "sqlite"}
+
+
+class LegacyTicket(BaseModel):
+    id: int = Field(gt=0)
+    ticket_number: str = Field(min_length=5,max_length=32)
+    subject: str = Field(min_length=1,max_length=200)
+    description: str = Field(min_length=1,max_length=10000)
+    customer_name: str = Field(min_length=1,max_length=200)
+    customer_email: str = Field(min_length=1,max_length=200)
+    priority: str
+    status: str
+    predicted_queue: str | None = None
+    confidence: float | None = None
+    top_predictions: list[dict] = Field(default_factory=list,max_length=20)
+    assigned_queue: str | None = None
+    assigned_agent: str | None = None
+    needs_review: bool = False
+    model_version: str | None = None
+    inference_latency_ms: float | None = None
+    created_at: str
+    updated_at: str
+    resolved_at: str | None = None
+
+
+class LegacyImport(BaseModel):
+    tickets: list[LegacyTicket] = Field(min_length=1,max_length=200)
+
+
+@app.post("/api/admin/legacy-import")
+def migrate_legacy(body: LegacyImport, request: Request,
+                   x_migration_token: str | None = Header(default=None)):
+    # Enabled only by an owner-set one-time secret. No customer information
+    # is saved in environment variables or included in the response.
+    expected = os.getenv("TICKETROUTER_LEGACY_IMPORT_TOKEN")
+    if not expected or len(expected) < 24:
+        raise HTTPException(404, "Not found")
+    rate_limit(request, "legacy-import")
+    if not x_migration_token or not hmac.compare_digest(expected, x_migration_token):
+        raise HTTPException(403, "Invalid migration credential")
+    for row in body.tickets:
+        if row.priority not in PRIORITIES or row.status not in STATUSES or row.ticket_number != f"TKT-{row.id:06d}":
+            raise HTTPException(400, "Invalid legacy ticket metadata")
+    count = import_legacy_tickets([r.model_dump() for r in body.tickets])
+    return {"imported": count, "complete": True}
 
 
 @app.post("/api/auth/register", status_code=201)

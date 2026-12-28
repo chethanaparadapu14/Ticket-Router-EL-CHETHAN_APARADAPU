@@ -96,19 +96,18 @@ LEGACY_COLUMNS = (
 )
 
 
-def import_legacy_tickets():
+def import_legacy_tickets(records):
     """Optional, owner-configured one-time copy of the previous SQLite ticket export.
 
     Old tickets deliberately remain unlinked to customer accounts. Do not grant
     access based on an unverified historical email. Repeated startups are safe.
     """
-    raw = os.getenv("TICKETROUTER_LEGACY_TICKETS")
-    if not raw:
-        return
-    records = json.loads(raw)
     if not isinstance(records, list):
         raise ValueError("Legacy import must be a JSON list")
     with get_connection() as db:
+        marker = db.execute("INSERT INTO settings(key,value) VALUES ('legacy_import_complete','true') ON CONFLICT(key) DO NOTHING RETURNING key").fetchone()
+        if marker is None:
+            return 0
         for record in records:
             values = [record.get(c) for c in LEGACY_COLUMNS]
             values[10] = json.dumps(record.get("top_predictions") or [])
@@ -122,3 +121,4 @@ def import_legacy_tickets():
             db.execute("SELECT setval(pg_get_serial_sequence('tickets','id'), "
                        "GREATEST(COALESCE((SELECT MAX(id) FROM tickets), 0), 1), "
                        "(SELECT COUNT(*) > 0 FROM tickets))")
+        return len(records)

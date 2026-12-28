@@ -196,16 +196,18 @@ def test_activity_is_scoped(client):
 
 
 def test_import_legacy_tickets(client, monkeypatch):
-    import json
-    from app.database import import_legacy_tickets
     old = dict(id=25, ticket_number="TKT-000025", subject="Legacy issue", description="Old support request",
                customer_name="Demo user", customer_email="old@example.com", priority="Medium", status="Open",
                predicted_queue="Technical Support", confidence=.8, top_predictions=[], assigned_queue="Technical Support",
                assigned_agent=None, needs_review=False, model_version="legacy", inference_latency_ms=1,
                created_at="2026-12-26 10:00:00", updated_at="2026-12-26 10:00:00", resolved_at=None)
-    monkeypatch.setenv("TICKETROUTER_LEGACY_TICKETS", json.dumps([old]))
-    import_legacy_tickets()
-    import_legacy_tickets()
+    migration_token = "unit-test-migration-token-only-123"
+    monkeypatch.setenv("TICKETROUTER_LEGACY_IMPORT_TOKEN", migration_token)
+    body = {"tickets":[old]}
+    assert client.post("/api/admin/legacy-import",json=body).status_code == 403
+    headers = {"X-Migration-Token":migration_token}
+    assert client.post("/api/admin/legacy-import",headers=headers,json=body).json()["imported"] == 1
+    assert client.post("/api/admin/legacy-import",headers=headers,json=body).json()["imported"] == 0
     manager=login(client,"manager@example.com")
     assert client.get("/api/tickets",headers=manager).json()["count"]==1
     assert client.get("/api/tickets/25",headers=manager).json()["ticket_number"]=="TKT-000025"
