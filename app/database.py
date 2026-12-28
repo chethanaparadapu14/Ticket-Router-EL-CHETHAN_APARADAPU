@@ -1,5 +1,6 @@
 """SQLite for local demos; PostgreSQL for durable hosted deployments."""
 import os
+import json
 import sqlite3
 from pathlib import Path
 from contextlib import contextmanager
@@ -14,7 +15,8 @@ class Connection:
 
     def execute(self, sql, params=()):
         if self.postgres:
-            sql = sql.replace("?", "%s")
+            sql = sql.replace("?", "%s").replace("CURRENT_TIMESTAMP",
+                "to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')")
         return self.raw.execute(sql, params)
 
 
@@ -84,3 +86,39 @@ def init_db():
         db.execute("CREATE INDEX IF NOT EXISTS idx_tickets_customer ON tickets(customer_id)")
         db.execute("CREATE INDEX IF NOT EXISTS idx_tickets_agent ON tickets(agent_id)")
         db.execute("CREATE INDEX IF NOT EXISTS idx_events_ticket ON ticket_events(ticket_id)")
+
+
+LEGACY_COLUMNS = (
+    "id", "ticket_number", "subject", "description", "customer_name", "customer_email",
+    "priority", "status", "predicted_queue", "confidence", "top_predictions", "assigned_queue",
+    "assigned_agent", "needs_review", "model_version", "inference_latency_ms", "created_at",
+    "updated_at", "resolved_at",
+)
+
+
+def import_legacy_tickets():
+    """Optional, owner-configured one-time copy of the previous SQLite ticket export.
+
+    Old tickets deliberately remain unlinked to customer accounts. Do not grant
+    access based on an unverified historical email. Repeated startups are safe.
+    """
+    raw = os.getenv("TICKETROUTER_LEGACY_TICKETS")
+    if not raw:
+        return
+    records = json.loads(raw)
+    if not isinstance(records, list):
+        raise ValueError("Legacy import must be a JSON list")
+    with get_connection() as db:
+        for record in records:
+            values = [record.get(c) for c in LEGACY_COLUMNS]
+            values[10] = json.dumps(record.get("top_predictions") or [])
+            values[13] = int(bool(record.get("needs_review")))
+            db.execute(
+                f"INSERT INTO tickets({','.join(LEGACY_COLUMNS)}) VALUES "
+                f"({','.join('?' for _ in LEGACY_COLUMNS)}) ON CONFLICT(ticket_number) DO NOTHING",
+                values,
+            )
+        if db.postgres:
+            db.execute("SELECT setval(pg_get_serial_sequence('tickets','id'), "
+                       "GREATEST(COALESCE((SELECT MAX(id) FROM tickets), 0), 1), "
+                       "(SELECT COUNT(*) > 0 FROM tickets))")

@@ -8,7 +8,7 @@ from threading import Lock
 from fastapi import FastAPI, Depends, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
-from app.database import get_connection, init_db
+from app.database import get_connection, init_db, import_legacy_tickets
 from app.auth import (QUEUES, email_address, add_user, bootstrap_manager, password_hash,
                       password_matches, issue_session, token_hash, current_user, require_manager, bearer)
 
@@ -22,6 +22,7 @@ def TicketPredictor():
 async def lifespan(app):
     init_db()
     bootstrap_manager()
+    import_legacy_tickets()
     app.state.predictor = TicketPredictor()
     yield
 

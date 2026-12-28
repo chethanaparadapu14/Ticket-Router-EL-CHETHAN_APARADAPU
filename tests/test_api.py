@@ -193,3 +193,22 @@ def test_activity_is_scoped(client):
     assert client.get("/api/notifications",headers=second).json()["notifications"]==[]
     assert client.get("/api/notifications",headers=first).json()["notifications"][0]["ticket_number"]==item["ticket_number"]
     assert client.get("/api/notifications",headers=manager).json()["notifications"][0]["event"]=="created"
+
+
+def test_import_legacy_tickets(client, monkeypatch):
+    import json
+    from app.database import import_legacy_tickets
+    old = dict(id=25, ticket_number="TKT-000025", subject="Legacy issue", description="Old support request",
+               customer_name="Demo user", customer_email="old@example.com", priority="Medium", status="Open",
+               predicted_queue="Technical Support", confidence=.8, top_predictions=[], assigned_queue="Technical Support",
+               assigned_agent=None, needs_review=False, model_version="legacy", inference_latency_ms=1,
+               created_at="2026-12-26 10:00:00", updated_at="2026-12-26 10:00:00", resolved_at=None)
+    monkeypatch.setenv("TICKETROUTER_LEGACY_TICKETS", json.dumps([old]))
+    import_legacy_tickets()
+    import_legacy_tickets()
+    manager=login(client,"manager@example.com")
+    assert client.get("/api/tickets",headers=manager).json()["count"]==1
+    assert client.get("/api/tickets/25",headers=manager).json()["ticket_number"]=="TKT-000025"
+    customer=register(client,email="old@example.com")
+    assert client.get("/api/tickets",headers=customer).json()["count"]==0
+    assert ticket(client,customer).json()["id"]>25
