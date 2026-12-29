@@ -53,16 +53,31 @@ def add_user(db, name, email, password, role, queue=None):
 def bootstrap_manager():
     email = os.getenv("TICKETROUTER_ADMIN_EMAIL")
     password = os.getenv("TICKETROUTER_ADMIN_PASSWORD")
-    if not email and not password:
+    reset_id = os.getenv("TICKETROUTER_ADMIN_RESET_ID", "").strip()
+    if not email and not password and not reset_id:
         return
     if not email or not password or len(password) < 12:
         raise RuntimeError("Set admin email and a strong password (12+ characters)")
     email = email_address(email)
     with get_connection() as db:
-        row = db.execute("SELECT role FROM users WHERE email=?", (email,)).fetchone()
+        row = db.execute("SELECT id, role FROM users WHERE email=?", (email,)).fetchone()
         if row:
             if row["role"] != "manager":
                 raise RuntimeError("The bootstrap manager email belongs to another role")
+            if reset_id:
+                # A deployment operator may request a one-time reset. A durable
+                # marker makes restarts safe and the transaction revokes old sessions.
+                marker_key = "manager_reset:" + hashlib.sha256(
+                    (email + ":" + reset_id).encode()).hexdigest()
+                marker = db.execute(
+                    "INSERT INTO settings(key,value) VALUES (?,?) "
+                    "ON CONFLICT(key) DO NOTHING RETURNING key",
+                    (marker_key, "complete")).fetchone()
+                if marker:
+                    db.execute("UPDATE users SET password_hash=? WHERE id=?",
+                               (password_hash(password), row["id"]))
+                    db.execute("DELETE FROM sessions WHERE user_id=?", (row["id"],))
+                    print("Manager password recovery applied; previous manager sessions revoked.", flush=True)
         else:
             add_user(db, os.getenv("TICKETROUTER_ADMIN_NAME", "Support Manager"),
                      email, password, "manager")
