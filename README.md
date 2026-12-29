@@ -67,4 +67,7 @@ Managers can move a ticket into **Deleted tickets** from All Tickets â†’ View â†
 The existing ticket row, assignment, status and history are preserved; deleted tickets
 are excluded from ordinary lists, dashboards, reports, notifications and agent/customer access.
 Managers can view deleted tickets and restore them with the same ID. Both actions are
-recorded in ticket history. There is no permanent deletion endpoint.
+recorded in ticket history. Managers may also permanently delete an already-deleted
+ticket by typing its exact ticket number in the confirmation. This atomically removes
+the ticket row and its event history; users, other tickets and model data are untouched.
+Permanent deletion cannot be reversed without a database backup.

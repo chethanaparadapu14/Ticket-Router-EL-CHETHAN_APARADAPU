@@ -1,6 +1,6 @@
 import { useEffect, useState, useCallback } from "react";
 import { RefreshCw, UserRound, Ticket, Clock3, CheckCircle2, Search, Plus, ShieldCheck, Activity } from "lucide-react";
-import { getDashboardSummary, getQueueReport, getTickets, updateTicket, getHistory, deleteTicket, restoreTicket,
+import { getDashboardSummary, getQueueReport, getTickets, updateTicket, getHistory, deleteTicket, restoreTicket, purgeTicket,
   getAgents, getNotifications, createAgent, getTeam, getSettings, saveSettings, changePassword, errorMessage, getGoogleStatus, googleLink } from "../services/api";
 import GoogleSignIn from "../GoogleSignIn";
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip } from "recharts";
@@ -76,6 +76,18 @@ export function TicketWorkspace({user,mine=false,initialSearch=""}) {
       if(offset>0 && rows.length===1)setOffset(Math.max(0,offset-limit));else await load();
     } catch(e){setError(errorMessage(e));}finally{setSaving(false);}
   }
+  async function permanentlyDelete(){
+    if (!selected?.deleted_at || saving) return;
+    const confirmation=window.prompt("Permanently delete "+selected.ticket_number+" and its entire history? This cannot be undone. Type the ticket number exactly to confirm.");
+    if (confirmation===null) return;
+    if (confirmation!==selected.ticket_number){setError("Ticket number did not match. Nothing was deleted.");return;}
+    setSaving(true);setError("");setListMessage("");
+    try {
+      await purgeTicket(selected.id,confirmation);
+      setSelected(null);setEvents([]);setListMessage("Ticket permanently deleted.");
+      if(offset>0 && rows.length===1)setOffset(Math.max(0,offset-limit));else await load();
+    } catch(e){setError(errorMessage(e));}finally{setSaving(false);}
+  }
   const canUpdate=selected&&!selected.deleted_at&&(user.role==="manager"||(user.role==="agent"&&selected.agent_id===user.id));
   return <div className="all-tickets-page">
     <Heading title={mine||user.role==="customer"?"My Tickets":user.role==="agent"?"Available & assigned tickets":"All Tickets"}
@@ -111,7 +123,7 @@ export function TicketWorkspace({user,mine=false,initialSearch=""}) {
             <label>Assign agent<select disabled={saving} value={selected.agent_id||""} onChange={e=>edit(e.target.value?{agent_id:Number(e.target.value)}:{unassign:true})}><option value="">Unassigned</option>{agents.filter(a=>a.queue===selected.assigned_queue).map(a=><option key={a.id} value={a.id}>{a.name}</option>)}</select></label></>}
         </div>}
         {user.role==="manager"&&<div className="ticket-filters">
-          {selected.deleted_at?<><span className="workspace-muted">Deleted {date(selected.deleted_at)}</span><button className="refresh-button" disabled={saving} onClick={changeDeletion}>Restore ticket</button></>:<button className="refresh-button ticket-delete-action" disabled={saving} onClick={changeDeletion}>Delete ticket</button>}
+          {selected.deleted_at?<><span className="workspace-muted">Deleted {date(selected.deleted_at)}</span><button className="refresh-button" disabled={saving} onClick={changeDeletion}>Restore ticket</button><button className="refresh-button ticket-delete-action" disabled={saving} onClick={permanentlyDelete}>Delete permanently</button></>:<button className="refresh-button ticket-delete-action" disabled={saving} onClick={changeDeletion}>Delete ticket</button>}
         </div>}
         {message&&<p className="workspace-success" role="status">{message}</p>}
         <h3 className="history-heading">Ticket history</h3>{events.length?events.map(ev=><div className="history-row" key={ev.id}><strong>{ev.detail}</strong><span>{ev.actor} · {date(ev.created_at)}</span></div>):<Empty text="No recorded events for this ticket."/>}

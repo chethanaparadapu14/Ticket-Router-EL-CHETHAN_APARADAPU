@@ -333,3 +333,36 @@ def test_soft_delete_restore_and_permissions(client):
     assert client.get(path+"/history",headers=staff).json()["events"][0]["event"]=="restored"
     assert client.get("/api/tickets",headers=manager,params={"deleted":True}).json()["count"]==0
     assert client.post(path+"/restore",headers=manager).status_code==404
+
+
+def test_permanent_deletion_requires_manager_archived_ticket_and_matching_confirmation(client):
+    from app.database import get_connection
+    customer = register(client)
+    manager = login(client,"manager@example.com")
+    _, staff = create_agent(client,manager)
+    item = ticket(client,customer).json()
+    survivor = ticket(client,customer,subject="Keep this record").json()
+    path = f"/api/tickets/{item['id']}"
+    payload = {"confirm_ticket_number":item["ticket_number"]}
+    for headers,code in (({},401),(customer,403),(staff,403)):
+        assert client.post(path+"/purge",headers=headers,json=payload).status_code==code
+    assert client.post(path+"/purge",headers=manager,json=payload).status_code==409
+    assert client.post(path+"/delete",headers=manager).status_code==200
+    for headers,code in (({},401),(customer,403),(staff,403)):
+        assert client.post(path+"/purge",headers=headers,json=payload).status_code==code
+    assert client.post(path+"/purge",headers=manager,json={"confirm_ticket_number":survivor["ticket_number"]}).status_code==409
+    assert client.post(path+"/purge",headers=manager,json={}).status_code==422
+    assert client.get(path+"/history",headers=manager).status_code==200
+    response = client.post(path+"/purge",headers=manager,json=payload)
+    assert response.status_code==200 and response.json()["purged"],response.text
+    assert client.get(path,headers=manager).status_code==404
+    assert client.get(path+"/history",headers=manager).status_code==404
+    assert client.post(path+"/restore",headers=manager).status_code==404
+    assert client.post(path+"/purge",headers=manager,json=payload).status_code==409
+    assert client.get("/api/tickets",headers=manager,params={"deleted":True}).json()["count"]==0
+    assert client.get(f"/api/tickets/{survivor['id']}",headers=customer).status_code==200
+    with get_connection() as db:
+        assert db.execute("SELECT count(*) AS n FROM tickets").fetchone()["n"]==1
+        assert db.execute("SELECT count(*) AS n FROM ticket_events WHERE ticket_id=?",(item["id"],)).fetchone()["n"]==0
+        assert db.execute("SELECT count(*) AS n FROM ticket_events WHERE ticket_id=?",(survivor["id"],)).fetchone()["n"]==1
+        assert db.execute("SELECT count(*) AS n FROM users").fetchone()["n"]==3

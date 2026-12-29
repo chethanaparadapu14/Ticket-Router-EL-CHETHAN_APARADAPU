@@ -487,6 +487,29 @@ def restore_ticket(ticket_id: int, user=Depends(require_manager)):
         return ticket_dict(retrieve(db,ticket_id,user))
 
 
+class PermanentDeletion(BaseModel):
+    confirm_ticket_number: str = Field(min_length=5,max_length=32)
+
+
+@app.post("/api/tickets/{ticket_id}/purge")
+def purge_ticket(ticket_id: int, body: PermanentDeletion, user=Depends(require_manager)):
+    # Acquire a writer lock on the exact archived ticket. This prevents a
+    # concurrent restore or purge before its events and row are removed.
+    with get_connection() as db:
+        locked = db.execute(
+            """UPDATE tickets SET deleted_at=deleted_at
+               WHERE id=? AND deleted_at IS NOT NULL AND ticket_number=?
+               RETURNING id""", (ticket_id,body.confirm_ticket_number)).fetchone()
+        if locked is None:
+            raise HTTPException(409,"Ticket must be deleted first and confirmation must match its ticket number")
+        db.execute("DELETE FROM ticket_events WHERE ticket_id=?", (ticket_id,))
+        removed = db.execute("DELETE FROM tickets WHERE id=? AND deleted_at IS NOT NULL RETURNING id",
+                             (ticket_id,)).fetchone()
+        if removed is None:
+            raise HTTPException(409,"Ticket changed; refresh and try again")
+    return {"purged": True, "ticket_number": body.confirm_ticket_number}
+
+
 def scoped_rows(user, mine=False):
     where,args = scope(user,mine)
     with get_connection() as db:
