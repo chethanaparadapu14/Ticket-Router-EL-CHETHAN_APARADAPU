@@ -1,7 +1,8 @@
 import { useEffect, useState, useCallback } from "react";
 import { RefreshCw, UserRound, Ticket, Clock3, CheckCircle2, Search, Plus, ShieldCheck, Activity } from "lucide-react";
 import { getDashboardSummary, getQueueReport, getTickets, updateTicket, getHistory,
-  getAgents, getNotifications, createAgent, getTeam, getSettings, saveSettings, changePassword, errorMessage } from "../services/api";
+  getAgents, getNotifications, createAgent, getTeam, getSettings, saveSettings, changePassword, errorMessage, getGoogleStatus, googleLink } from "../services/api";
+import GoogleSignIn from "../GoogleSignIn";
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip } from "recharts";
 
 export const QUEUES = ["Technical Support","Product Support","Customer Service","IT Support","Billing and Payments","Returns and Exchanges"];
@@ -119,8 +120,11 @@ export function Reports() {
 
 export function AccountSettings({onLogout}) {
   const [old,setOld]=useState(""),[next,setNext]=useState(""),[error,setError]=useState(""),[busy,setBusy]=useState(false);
+  const [google,setGoogle]=useState(null);
+  useEffect(()=>{getGoogleStatus().then(setGoogle).catch(()=>setGoogle(null));},[]);
+  async function link(credential){await googleLink(credential);setGoogle(await getGoogleStatus());}
   async function submit(e){e.preventDefault();setBusy(true);setError("");try{await changePassword({old_password:old,new_password:next});onLogout();}catch(e){setError(errorMessage(e));}finally{setBusy(false);}}
-  return <section className="content-card workspace-card"><h3>Change password</h3><p className="workspace-muted">Changing your password ends all active sessions.</p><form className="workspace-form" onSubmit={submit}><label>Current password<input type="password" autoComplete="current-password" required value={old} onChange={e=>setOld(e.target.value)}/></label><label>New password<input type="password" autoComplete="new-password" required minLength={12} maxLength={128} value={next} onChange={e=>setNext(e.target.value)}/></label><button disabled={busy} className="primary-action">Change password</button></form><Notice error={error}/></section>;
+  return <section className="content-card workspace-card"><h3>Account security</h3>{google?.google_only?<p className="workspace-muted">Your account uses Google sign-in. Manage your password through Google.</p>:<><h3>Change password</h3><p className="workspace-muted">Changing your password ends all active sessions.</p><form className="workspace-form" onSubmit={submit}><label>Current password<input type="password" autoComplete="current-password" required value={old} onChange={e=>setOld(e.target.value)}/></label><label>New password<input type="password" autoComplete="new-password" required minLength={12} maxLength={128} value={next} onChange={e=>setNext(e.target.value)}/></label><button disabled={busy} className="primary-action">Change password</button></form><Notice error={error}/></>}{google?.enabled&&<div className="google-link"><h3>Google account</h3>{google.linked?<p className="workspace-success">Google account connected.</p>:<><p className="workspace-muted">Link the Google account with your existing customer email.</p><GoogleSignIn onCredential={link} label="Link Google account"/></>}</div>}</section>;
 }
 export function Settings({onLogout}) {
   const [threshold,setThreshold]=useState(""),[error,setError]=useState(""),[notice,setNotice]=useState(""),[agent,setAgent]=useState({name:"",email:"",password:"",queue:QUEUES[0]}),[agents,setAgents]=useState([]),[busy,setBusy]=useState(false);

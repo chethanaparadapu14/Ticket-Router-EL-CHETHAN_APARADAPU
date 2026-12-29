@@ -43,3 +43,21 @@ Create customer accounts on the sign-in screen. The initial manager is created o
 Public self-registration is for a college demonstration; email ownership verification, password reset/email delivery, distributed rate limiting, security review, and backup/restore operations are required for a real production customer system. Account identity is a generated user ID; old anonymously created tickets are not automatically claimed by a newly registered account with the same email. Managers can still view legacy rows. No model retraining or automated promotion is performed by this application release.
 
 CI preserves model-v1.0.0. A new model release and an explicit validation/promotion process are required for changing production weights. MLflow and DVC remain independent.
+
+## Optional Sign in with Google (customers)
+The feature is disabled by default and ordinary password sign-in remains available.
+Create an OAuth Web client in Google Cloud Console, configure OAuth branding/audience, and add
+`https://ticketrouter-chethan.onrender.com` as an authorized JavaScript origin (no trailing slash).
+For a local frontend add its exact localhost origin. Only request the standard identity scopes.
+Set `TICKETROUTER_GOOGLE_CLIENT_ID` on the **backend** Render environment and redeploy the latest
+Docker image. Do not commit a client secret; this Google Identity Services popup integration
+needs only the public client ID. The frontend gets a short-lived, one-use nonce from the API
+and displays the Google-provided button only when configured. Google tokens are verified on
+the server (signature, issuer, audience, expiry, verified email, nonce); sessions use the existing
+application session mechanism. Google identity uses the stable subject, not email alone.
+Existing customers must sign in with their password and link Google under Account settings.
+A new Google user is always a customer. Managers and agents retain their existing credentials.
+Google-only customers manage their password through Google. Disable the feature by removing
+the client ID; keep it enabled if Google-only users need to access their accounts.
+Once configured, test a real Google login in a browser; test users may be required when the
+OAuth app is in testing mode. See https://developers.google.com/identity/gsi/web/guides/get-google-api-clientid.

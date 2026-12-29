@@ -2,6 +2,7 @@ import os
 import hmac
 import json
 import time
+import secrets
 from collections import Counter, defaultdict
 from datetime import datetime, timezone, timedelta
 from contextlib import asynccontextmanager
@@ -62,6 +63,10 @@ def rate_limit(request, key):
 class Login(BaseModel):
     email: str = Field(min_length=5, max_length=200)
     password: str = Field(min_length=1, max_length=128)
+
+
+class GoogleCredential(BaseModel):
+    credential: str = Field(min_length=1, max_length=10000)
 
 
 class Registration(Login):
@@ -146,6 +151,110 @@ def login(body: Login, request: Request):
         if not user or not valid:
             raise HTTPException(401, "Incorrect email or password")
         return issue_session(db, user)
+
+
+def google_client_id():
+    return os.getenv("TICKETROUTER_GOOGLE_CLIENT_ID", "").strip()
+
+
+def require_google():
+    client_id = google_client_id()
+    if not client_id:
+        raise HTTPException(503, "Google sign-in is not configured")
+    return client_id
+
+
+def verify_google_credential(credential, client_id):
+    # Verify Google's signature, issuer, expiration, and our exact audience.
+    from google.oauth2 import id_token
+    from google.auth.transport import requests
+    from google.auth.exceptions import GoogleAuthError
+    try:
+        return id_token.verify_oauth2_token(credential, requests.Request(), client_id)
+    except ValueError:
+        raise HTTPException(401, "Invalid or expired Google credential")
+    except GoogleAuthError:
+        raise HTTPException(503, "Google verification temporarily unavailable")
+
+
+def verified_google_claims(body, request):
+    client_id = require_google()
+    rate_limit(request, "google-login")
+    claims = verify_google_credential(body.credential, client_id)
+    subject, email, nonce = claims.get("sub"), claims.get("email"), claims.get("nonce")
+    if not isinstance(subject, str) or not subject or len(subject) > 255 or not isinstance(email, str) or len(email) > 200 or claims.get("email_verified") is not True or not isinstance(nonce, str) or not nonce:
+        raise HTTPException(401, "Google identity or verified email is missing")
+    # Consume the nonce in a separate committed transaction; replay is rejected
+    # even when the later account operation fails.
+    with get_connection() as db:
+        used = db.execute("DELETE FROM google_challenges WHERE nonce_hash=? AND expires_at>? RETURNING nonce_hash",
+                          (token_hash(nonce), int(time.time()))).fetchone()
+        if not used:
+            raise HTTPException(401, "Google sign-in expired; reload and try again")
+    return subject, email_address(email), str(claims.get("name") or email)[:100]
+
+
+@app.get("/api/auth/google/config")
+def google_config():
+    return {"enabled": bool(google_client_id())}
+
+
+@app.post("/api/auth/google/challenge")
+def google_challenge(request: Request):
+    client_id = require_google()
+    rate_limit(request, "google-challenge")
+    nonce = secrets.token_urlsafe(32)
+    now = int(time.time())
+    with get_connection() as db:
+        db.execute("DELETE FROM google_challenges WHERE expires_at<=?", (now,))
+        db.execute("INSERT INTO google_challenges(nonce_hash,expires_at) VALUES (?,?)", (token_hash(nonce), now+600))
+    return {"client_id": client_id, "nonce": nonce}
+
+
+@app.post("/api/auth/google/login")
+def google_login(body: GoogleCredential, request: Request):
+    subject, email, name = verified_google_claims(body, request)
+    with get_connection() as db:
+        user = db.execute("SELECT u.* FROM users u JOIN google_identities g ON g.user_id=u.id WHERE g.subject=?", (subject,)).fetchone()
+        if user:
+            if user["role"] != "customer":
+                raise HTTPException(403, "Staff accounts must sign in with their assigned credentials")
+            return issue_session(db, user)
+        # Never use email alone to attach an identity to an existing account.
+        if db.execute("SELECT id FROM users WHERE email=?", (email,)).fetchone():
+            raise HTTPException(409, "Account already exists. Sign in with your password and link Google in Account settings if you are a customer.")
+        user = add_user(db, name, email, secrets.token_urlsafe(48), "customer")
+        linked = db.execute("INSERT INTO google_identities(subject,user_id,google_only) VALUES (?,?,1) ON CONFLICT DO NOTHING RETURNING subject",
+                            (subject,user["id"])).fetchone()
+        if not linked:
+            raise HTTPException(409, "Google account is already linked; try again")
+        return issue_session(db, user)
+
+
+@app.get("/api/auth/google/status")
+def google_status(user=Depends(current_user)):
+    with get_connection() as db:
+        identity = db.execute("SELECT google_only FROM google_identities WHERE user_id=?", (user["id"],)).fetchone()
+    return {"enabled": bool(google_client_id()) and user["role"]=="customer",
+            "linked": bool(identity), "google_only": bool(identity and identity["google_only"])}
+
+
+@app.post("/api/auth/google/link")
+def google_link(body: GoogleCredential, request: Request, user=Depends(current_user)):
+    if user["role"] != "customer":
+        raise HTTPException(403, "Google linking is available only for customers")
+    subject, email, _ = verified_google_claims(body, request)
+    if email != user["email"]:
+        raise HTTPException(403, "Use the Google account with the same email address")
+    with get_connection() as db:
+        existing = db.execute("SELECT subject FROM google_identities WHERE user_id=?", (user["id"],)).fetchone()
+        if existing and existing["subject"] == subject:
+            return {"linked": True}
+        linked = db.execute("INSERT INTO google_identities(subject,user_id,google_only) VALUES (?,?,0) ON CONFLICT DO NOTHING RETURNING subject",
+                            (subject,user["id"])).fetchone()
+        if not linked:
+            raise HTTPException(409, "This Google identity or customer account is already linked")
+    return {"linked": True}
 
 
 @app.get("/api/auth/me")

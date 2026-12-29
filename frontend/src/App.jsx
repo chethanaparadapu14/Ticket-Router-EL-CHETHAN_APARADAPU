@@ -3,7 +3,8 @@ import { LayoutDashboard, Ticket, Users, Settings as SettingsIcon, ChartNoAxesCo
 import ManagerDashboard from "./pages/ManagerDashboard";
 import SubmitTicket from "./pages/SubmitTicket";
 import { PersonalDashboard, TicketWorkspace, TeamPerformance, Reports, Settings, AccountSettings, Notifications } from "./pages/Workspace";
-import { login, register, getMe, logout, errorMessage, getHealth } from "./services/api";
+import { login, register, getMe, logout, errorMessage, getHealth, getGoogleConfig, googleLogin } from "./services/api";
+import GoogleSignIn from "./GoogleSignIn";
 import "./App.css";
 
 const navigation = {
@@ -14,6 +15,9 @@ const navigation = {
 function Auth({onAuth}) {
   const [signup,setSignup]=useState(false),[form,setForm]=useState({name:"",email:"",password:""}),[error,setError]=useState(""),[busy,setBusy]=useState(false);
   const [health,setHealth]=useState("Connecting to API…");
+  const [googleEnabled,setGoogleEnabled]=useState(false);
+  useEffect(()=>{getGoogleConfig().then(r=>setGoogleEnabled(r.enabled)).catch(()=>setGoogleEnabled(false));},[]);
+  async function googleAuth(credential){const data=await googleLogin(credential);sessionStorage.setItem("ticketrouter_session",data.token);onAuth(data.user);}
   useEffect(()=>{getHealth().then(r=>setHealth(r.api_version===2?"AI service ready":"Backend requires v2 deployment")).catch(()=>setHealth("API unavailable — retry shortly"));},[]);
   async function submit(e){e.preventDefault();setError("");setBusy(true);try{const data=await (signup?register(form):login({email:form.email,password:form.password}));sessionStorage.setItem("ticketrouter_session",data.token);onAuth(data.user);}catch(e){setError(errorMessage(e));}finally{setBusy(false);}}
   return <main className="auth-layout"><div className="auth-intro"><div className="brand"><div className="brand-icon"><Headset size={26}/></div><div><h2>TicketRouter</h2><span>INTELLIGENT SUPPORT</span></div></div><h1>Get support to the right team.</h1><p>Submit a request, track progress and manage support tickets with AI-powered routing.</p><div className="auth-status"><ShieldCheck size={18}/>{health}</div></div>
@@ -24,7 +28,7 @@ function Auth({onAuth}) {
         <label>Email<input required type="email" autoComplete="username" value={form.email} onChange={e=>setForm({...form,email:e.target.value})}/></label>
         <label>Password<input required type="password" autoComplete={signup?"new-password":"current-password"} minLength={signup?12:1} maxLength={128} value={form.password} onChange={e=>setForm({...form,password:e.target.value})}/></label>
         <button className="primary-action" disabled={busy}>{busy?"Please wait…":signup?"Create account":"Sign in"}</button>
-      </form><button className="text-action" onClick={()=>{setSignup(!signup);setError("");}}>{signup?"Already registered? Sign in":"New customer? Create an account"}</button>
+      </form>{googleEnabled&&<><div className="auth-divider"><span>or</span></div><GoogleSignIn onCredential={googleAuth}/><p className="workspace-muted">Google sign-in is for customer accounts only.</p></>}<button className="text-action" onClick={()=>{setSignup(!signup);setError("");}}>{signup?"Already registered? Sign in":"New customer? Create an account"}</button>
       <p className="auth-note">College project demonstration. Use fictional ticket details. Staff accounts are managed by the administrator.</p>
     </section>
   </main>;

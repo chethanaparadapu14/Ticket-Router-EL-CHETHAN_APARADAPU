@@ -10,7 +10,7 @@ api.interceptors.request.use(config => {
   return config;
 });
 api.interceptors.response.use(r => r, error => {
-  if (error.response?.status === 401 && !error.config?.url?.includes("/auth/login") &&
+  if (error.response?.status === 401 && !error.config?.url?.includes("/auth/login") && !error.config?.url?.includes("/auth/google/") &&
       sessionStorage.getItem("ticketrouter_session")) {
     sessionStorage.removeItem("ticketrouter_session");
     window.dispatchEvent(new Event("ticketrouter-session-expired"));
@@ -23,6 +23,11 @@ const patch = async (path, data) => (await api.patch(path, data)).data;
 export const getHealth = () => get("/health");
 export const login = data => post("/api/auth/login", data);
 export const register = data => post("/api/auth/register", data);
+export const getGoogleConfig = () => get("/api/auth/google/config");
+export const getGoogleChallenge = () => post("/api/auth/google/challenge", {});
+export const googleLogin = credential => post("/api/auth/google/login", {credential});
+export const getGoogleStatus = () => get("/api/auth/google/status");
+export const googleLink = credential => post("/api/auth/google/link", {credential});
 export const getMe = () => get("/api/auth/me");
 export const logout = () => post("/api/auth/logout");
 export const changePassword = data => post("/api/auth/password", data);

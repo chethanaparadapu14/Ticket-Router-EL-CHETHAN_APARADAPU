@@ -73,6 +73,11 @@ def init_db():
         db.execute("""CREATE TABLE IF NOT EXISTS sessions (
             token_hash TEXT PRIMARY KEY, user_id BIGINT NOT NULL REFERENCES users(id),
             expires_at BIGINT NOT NULL)""")
+        db.execute("""CREATE TABLE IF NOT EXISTS google_identities (
+            subject TEXT PRIMARY KEY, user_id BIGINT NOT NULL UNIQUE REFERENCES users(id),
+            google_only INTEGER NOT NULL DEFAULT 0)""")
+        db.execute("""CREATE TABLE IF NOT EXISTS google_challenges (
+            nonce_hash TEXT PRIMARY KEY, expires_at BIGINT NOT NULL)""")
         db.execute(f"""CREATE TABLE IF NOT EXISTS ticket_events (
             id {pk}, ticket_id BIGINT NOT NULL REFERENCES tickets(id),
             actor_id BIGINT NOT NULL REFERENCES users(id), event TEXT NOT NULL,

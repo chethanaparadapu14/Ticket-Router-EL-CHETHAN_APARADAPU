@@ -9,6 +9,7 @@ PASSWORD = "unit-test-password-123"
 def client(tmp_path, monkeypatch):
     monkeypatch.delenv("DATABASE_URL", raising=False)
     monkeypatch.delenv("TICKETROUTER_ADMIN_RESET_ID", raising=False)
+    monkeypatch.delenv("TICKETROUTER_GOOGLE_CLIENT_ID", raising=False)
     monkeypatch.setenv("TICKETROUTER_DB", str(tmp_path / "tickets.db"))
     monkeypatch.setenv("TICKETROUTER_ADMIN_EMAIL", "manager@example.com")
     monkeypatch.setenv("TICKETROUTER_ADMIN_PASSWORD", PASSWORD)
@@ -238,3 +239,60 @@ def test_manager_recovery_is_one_time_and_preserves_tickets(client, monkeypatch)
     assert client.get(f"/api/tickets/{item['id']}", headers=customer).status_code == 200
     bootstrap_manager()
     assert client.get("/api/auth/me", headers=recovered).status_code == 200
+
+def test_google_disabled(client):
+    assert client.get("/api/auth/google/config").json() == {"enabled": False}
+    assert client.post("/api/auth/google/challenge").status_code == 503
+    assert client.post("/api/auth/google/login", json={"credential":"fake"}).status_code == 503
+
+
+def test_google_customer_identity_and_replay(client, monkeypatch):
+    monkeypatch.setenv("TICKETROUTER_GOOGLE_CLIENT_ID", "example.apps.googleusercontent.com")
+    from fastapi import HTTPException
+    claims = {}
+    def verify(credential, client_id):
+        assert client_id == "example.apps.googleusercontent.com"
+        if credential != "verified-test-credential":
+            raise HTTPException(401, "Invalid Google credential")
+        return dict(claims)
+    monkeypatch.setattr("app.main.verify_google_credential", verify)
+    def challenge(email, sub, verified=True):
+        nonce = client.post("/api/auth/google/challenge").json()["nonce"]
+        claims.update(sub=sub, email=email, email_verified=verified, nonce=nonce, name="Google Customer")
+        return {"credential":"verified-test-credential"}
+    assert client.get("/api/auth/google/config").json()["enabled"]
+    payload = challenge("google@example.com","subject-1")
+    assert client.post("/api/auth/google/login",json={"credential":"forged"}).status_code == 401
+    r = client.post("/api/auth/google/login",json=payload)
+    assert r.status_code == 200, r.text
+    user = r.json()["user"]
+    assert user["role"] == "customer"
+    assert client.post("/api/auth/google/login",json=payload).status_code == 401
+    assert client.get("/api/auth/google/status",headers=auth(r.json())).json()["google_only"]
+    assert ticket(client,auth(r.json())).status_code == 201
+    # Same subject, different verified email: identity is not keyed by email.
+    r = client.post("/api/auth/google/login",json=challenge("changed@example.com","subject-1"))
+    assert r.json()["user"]["id"] == user["id"]
+    assert client.get("/api/tickets",headers=auth(r.json())).json()["count"] == 1
+    assert client.post("/api/auth/google/login",json=challenge("unverified@example.com","subject-2",False)).status_code == 401
+    assert client.post("/api/auth/google/login",json=challenge("manager@example.com","subject-3")).status_code == 409
+    assert client.post("/api/auth/google/link",headers=login(client,"manager@example.com"),json=challenge("manager@example.com","subject-3")).status_code == 403
+
+
+def test_google_existing_customer_must_link_explicitly(client, monkeypatch):
+    monkeypatch.setenv("TICKETROUTER_GOOGLE_CLIENT_ID", "example.apps.googleusercontent.com")
+    customer = register(client)
+    claims = {"sub":"existing-google", "email":"a@example.com", "email_verified":True,"name":"Customer A"}
+    monkeypatch.setattr("app.main.verify_google_credential", lambda credential, client_id: dict(claims))
+    def payload(email):
+        claims["email"]=email
+        claims["nonce"]=client.post("/api/auth/google/challenge").json()["nonce"]
+        return {"credential":"test"}
+    assert client.post("/api/auth/google/login",json=payload("a@example.com")).status_code==409
+    assert client.post("/api/auth/google/link",headers=customer,json=payload("other@example.com")).status_code==403
+    assert client.post("/api/auth/google/link",headers=customer,json=payload("a@example.com")).status_code==200
+    r=client.post("/api/auth/google/login",json=payload("a@example.com"))
+    assert r.status_code == 200
+    assert r.json()["user"]["id"] == client.get("/api/auth/me",headers=customer).json()["id"]
+    assert not client.get("/api/auth/google/status",headers=customer).json()["google_only"]
+    assert login(client,"a@example.com")
