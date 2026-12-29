@@ -296,3 +296,40 @@ def test_google_existing_customer_must_link_explicitly(client, monkeypatch):
     assert r.json()["user"]["id"] == client.get("/api/auth/me",headers=customer).json()["id"]
     assert not client.get("/api/auth/google/status",headers=customer).json()["google_only"]
     assert login(client,"a@example.com")
+
+
+def test_soft_delete_restore_and_permissions(client):
+    from app.database import get_connection, init_db
+    customer = register(client)
+    manager = login(client,"manager@example.com")
+    agent, staff = create_agent(client,manager)
+    item = ticket(client,customer).json()
+    path = f"/api/tickets/{item['id']}"
+    assert client.patch(path,headers=manager,json={"agent_id":agent["id"]}).status_code==200
+    for headers, code in (({},401),(customer,403),(staff,403)):
+        assert client.post(path+"/delete",headers=headers).status_code==code
+        assert client.post(path+"/restore",headers=headers).status_code==code
+    assert client.post(path+"/delete",headers=manager).json()["deleted_at"]
+    assert client.post(path+"/delete",headers=manager).status_code==404
+    for h in (customer,staff,manager):
+        assert client.get("/api/tickets",headers=h).json()["count"]==0
+        assert client.get("/api/reports/summary",headers=h).json()["summary"]["total_tickets"]==0
+        assert client.get("/api/notifications",headers=h).json()["notifications"]==[]
+    for h in (customer,staff):
+        assert client.get("/api/tickets",headers=h,params={"deleted":True}).status_code==403
+        assert client.get(path,headers=h).status_code==404
+        assert client.get(path+"/history",headers=h).status_code==404
+    assert client.patch(path,headers=manager,json={"status":"Closed"}).status_code==404
+    assert client.patch(path,headers=staff,json={"status":"Resolved"}).status_code==404
+    assert client.get("/api/tickets",headers=manager,params={"deleted":True}).json()["count"]==1
+    assert client.get(path+"/history",headers=manager).json()["events"][0]["event"]=="deleted"
+    init_db()
+    with get_connection() as db:
+        assert db.execute("SELECT count(*) AS n FROM tickets").fetchone()["n"]==1
+    restored = client.post(path+"/restore",headers=manager).json()
+    assert restored["deleted_at"] is None and restored["agent_id"]==agent["id"]
+    assert restored["ticket_number"]==item["ticket_number"]
+    assert client.get(path,headers=customer).status_code==200
+    assert client.get(path+"/history",headers=staff).json()["events"][0]["event"]=="restored"
+    assert client.get("/api/tickets",headers=manager,params={"deleted":True}).json()["count"]==0
+    assert client.post(path+"/restore",headers=manager).status_code==404

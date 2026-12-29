@@ -1,6 +1,6 @@
 import { useEffect, useState, useCallback } from "react";
 import { RefreshCw, UserRound, Ticket, Clock3, CheckCircle2, Search, Plus, ShieldCheck, Activity } from "lucide-react";
-import { getDashboardSummary, getQueueReport, getTickets, updateTicket, getHistory,
+import { getDashboardSummary, getQueueReport, getTickets, updateTicket, getHistory, deleteTicket, restoreTicket,
   getAgents, getNotifications, createAgent, getTeam, getSettings, saveSettings, changePassword, errorMessage, getGoogleStatus, googleLink } from "../services/api";
 import GoogleSignIn from "../GoogleSignIn";
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip } from "recharts";
@@ -50,13 +50,14 @@ export function TicketWorkspace({user,mine=false,initialSearch=""}) {
   const [rows,setRows]=useState([]),[total,setTotal]=useState(0),[loading,setLoading]=useState(true),[error,setError]=useState("");
   const [search,setSearch]=useState(initialSearch),[status,setStatus]=useState(""),[queue,setQueue]=useState(""),[offset,setOffset]=useState(0);
   const [selected,setSelected]=useState(null),[events,setEvents]=useState([]),[agents,setAgents]=useState([]),[saving,setSaving]=useState(false),[message,setMessage]=useState("");
+  const [deleted,setDeleted]=useState(false),[listMessage,setListMessage]=useState("");
   const limit=25;
   const load=useCallback(async()=>{
     setLoading(true);setError("");
-    try{const result=await getTickets({mine,status:status||undefined,queue:queue||undefined,search:search||undefined,limit,offset});
+    try{const result=await getTickets({mine,status:status||undefined,queue:queue||undefined,search:search||undefined,limit,offset,deleted});
       setRows(result.tickets);setTotal(result.count);
     }catch(e){setError(errorMessage(e));}finally{setLoading(false);}
-  },[mine,status,queue,search,offset]);
+  },[mine,status,queue,search,offset,deleted]);
   useEffect(()=>{load();},[load]);
   useEffect(()=>{if(user.role==="manager")getAgents().then(r=>setAgents(r.agents)).catch(e=>setError(errorMessage(e)));},[user.role]);
   async function open(t){setSelected(t);setEvents([]);setMessage("");try{setEvents((await getHistory(t.id)).events);}catch(e){setError(errorMessage(e));}}
@@ -64,11 +65,27 @@ export function TicketWorkspace({user,mine=false,initialSearch=""}) {
     const updated=await updateTicket(selected.id,data);setSelected(updated);setEvents((await getHistory(updated.id)).events);
     setMessage("Ticket updated");await load();
   }catch(e){setError(errorMessage(e));}finally{setSaving(false);}}
-  const canUpdate=selected&&(user.role==="manager"||(user.role==="agent"&&selected.agent_id===user.id));
+  async function changeDeletion(){
+    if (!selected || saving) return;
+    const restoring=Boolean(selected.deleted_at);
+    if (!window.confirm(restoring ? "Restore "+selected.ticket_number+" to active tickets?" : "Move "+selected.ticket_number+" to Deleted Tickets? You can restore it later.")) return;
+    setSaving(true);setError("");setListMessage("");
+    try {
+      await (restoring ? restoreTicket(selected.id) : deleteTicket(selected.id));
+      setSelected(null);setEvents([]);setListMessage(restoring?"Ticket restored.":"Ticket moved to Deleted Tickets.");
+      if(offset>0 && rows.length===1)setOffset(Math.max(0,offset-limit));else await load();
+    } catch(e){setError(errorMessage(e));}finally{setSaving(false);}
+  }
+  const canUpdate=selected&&!selected.deleted_at&&(user.role==="manager"||(user.role==="agent"&&selected.agent_id===user.id));
   return <div className="all-tickets-page">
     <Heading title={mine||user.role==="customer"?"My Tickets":user.role==="agent"?"Available & assigned tickets":"All Tickets"}
       description={user.role==="customer"?"Your requests, AI routing and status history.":user.role==="agent"?"Claim available tickets in your queue and update your assigned work.":"Manage support requests and human review."} onRefresh={load}/>
     <section className="content-card workspace-card">
+      {user.role==="manager"&&<div className="ticket-filters">
+        <button className="refresh-button" disabled={!deleted||saving} onClick={()=>{setDeleted(false);setOffset(0);setSelected(null);setListMessage("");}}>Active tickets</button>
+        <button className="refresh-button" disabled={deleted||saving} onClick={()=>{setDeleted(true);setOffset(0);setSelected(null);setListMessage("");}}>Deleted tickets</button>
+      </div>}
+      {listMessage&&<p className="workspace-success" role="status">{listMessage}</p>}
       <div className="ticket-filters"><div className="ticket-search"><Search size={17}/><input aria-label="Search ticket ID or subject" value={search} placeholder="Search ticket ID or subject" onChange={e=>{setSearch(e.target.value);setOffset(0);}}/></div>
         <select aria-label="Filter status" value={status} onChange={e=>{setStatus(e.target.value);setOffset(0);}}><option value="">All statuses</option>{STATUSES.map(s=><option key={s}>{s}</option>)}</select>
         <select aria-label="Filter queue" value={queue} onChange={e=>{setQueue(e.target.value);setOffset(0);}}><option value="">All queues</option>{[...QUEUES,"Manual Review"].map(q=><option key={q}>{q}</option>)}</select>
@@ -92,6 +109,9 @@ export function TicketWorkspace({user,mine=false,initialSearch=""}) {
           {user.role==="manager"&&<><label>Priority<select disabled={saving} value={selected.priority} onChange={e=>edit({priority:e.target.value})}>{PRIORITIES.map(p=><option key={p}>{p}</option>)}</select></label>
             <label>Correct / assign queue<select disabled={saving} value={selected.assigned_queue} onChange={e=>edit({assigned_queue:e.target.value})}>{[...QUEUES,"Manual Review"].map(q=><option key={q}>{q}</option>)}</select></label>
             <label>Assign agent<select disabled={saving} value={selected.agent_id||""} onChange={e=>edit(e.target.value?{agent_id:Number(e.target.value)}:{unassign:true})}><option value="">Unassigned</option>{agents.filter(a=>a.queue===selected.assigned_queue).map(a=><option key={a.id} value={a.id}>{a.name}</option>)}</select></label></>}
+        </div>}
+        {user.role==="manager"&&<div className="ticket-filters">
+          {selected.deleted_at?<><span className="workspace-muted">Deleted {date(selected.deleted_at)}</span><button className="refresh-button" disabled={saving} onClick={changeDeletion}>Restore ticket</button></>:<button className="refresh-button ticket-delete-action" disabled={saving} onClick={changeDeletion}>Delete ticket</button>}
         </div>}
         {message&&<p className="workspace-success" role="status">{message}</p>}
         <h3 className="history-heading">Ticket history</h3>{events.length?events.map(ev=><div className="history-row" key={ev.id}><strong>{ev.detail}</strong><span>{ev.actor} · {date(ev.created_at)}</span></div>):<Empty text="No recorded events for this ticket."/>}

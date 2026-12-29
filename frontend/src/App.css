@@ -1278,3 +1278,6 @@ button {
 @media(max-width:780px){.auth-layout{grid-template-columns:1fr;padding:24px;gap:24px}.auth-intro h1{font-size:2rem}.auth-intro .brand{margin-bottom:16px}.auth-card{max-width:none}.workspace-card{padding:15px}.workspace-edit-grid,.workspace-form{grid-template-columns:1fr}.topbar .search-box{display:none}}
 
 .auth-intro .brand h2{color:#162139}.auth-divider{display:flex;align-items:center;gap:12px;color:#64748b;margin:16px 0;font-size:.85rem}.auth-divider:before,.auth-divider:after{content:"";height:1px;background:#dce2ec;flex:1}.google-option{margin:12px 0;max-width:400px}.google-option>div:first-child{min-height:40px}.google-error{font-size:.85rem;color:#9b2c2c;margin:8px 0}.google-link{border-top:1px solid #e2e7f0;padding-top:18px;margin-top:20px}
+
+.ticket-delete-action { color: #b42318; border-color: #f0b7b2; }
+.ticket-delete-action:hover:not(:disabled) { background: #fff1f0; }

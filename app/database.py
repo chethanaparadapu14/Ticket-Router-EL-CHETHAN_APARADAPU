@@ -70,6 +70,11 @@ def init_db():
         for column in ("customer_id", "agent_id"):
             if column not in columns:
                 db.execute(f"ALTER TABLE tickets ADD COLUMN {column} BIGINT REFERENCES users(id)")
+        if "deleted_at" not in columns:
+            db.execute("ALTER TABLE tickets ADD COLUMN deleted_at TEXT")
+        if "deleted_by" not in columns:
+            db.execute("ALTER TABLE tickets ADD COLUMN deleted_by BIGINT REFERENCES users(id)")
+        db.execute("CREATE INDEX IF NOT EXISTS idx_tickets_deleted ON tickets(deleted_at)")
         db.execute("""CREATE TABLE IF NOT EXISTS sessions (
             token_hash TEXT PRIMARY KEY, user_id BIGINT NOT NULL REFERENCES users(id),
             expires_at BIGINT NOT NULL)""")

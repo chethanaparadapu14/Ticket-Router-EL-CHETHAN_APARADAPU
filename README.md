@@ -61,3 +61,10 @@ Google-only customers manage their password through Google. Disable the feature 
 the client ID; keep it enabled if Google-only users need to access their accounts.
 Once configured, test a real Google login in a browser; test users may be required when the
 OAuth app is in testing mode. See https://developers.google.com/identity/gsi/web/guides/get-google-api-clientid.
+
+## Recoverable ticket deletion
+Managers can move a ticket into **Deleted tickets** from All Tickets → View → Delete ticket.
+The existing ticket row, assignment, status and history are preserved; deleted tickets
+are excluded from ordinary lists, dashboards, reports, notifications and agent/customer access.
+Managers can view deleted tickets and restore them with the same ID. Both actions are
+recorded in ticket history. There is no permanent deletion endpoint.

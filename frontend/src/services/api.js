@@ -36,6 +36,8 @@ export const getQueueReport = () => get("/api/reports/queues");
 export const getTickets = (params={}) => get("/api/tickets",params);
 export const createTicket = data => post("/api/tickets",data);
 export const updateTicket = (id,data) => patch("/api/tickets/"+id,data);
+export const deleteTicket = id => post("/api/tickets/"+id+"/delete",{});
+export const restoreTicket = id => post("/api/tickets/"+id+"/restore",{});
 export const getNotifications = () => get("/api/notifications");
 export const getHistory = id => get("/api/tickets/"+id+"/history");
 export const getAgents = () => get("/api/agents");

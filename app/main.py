@@ -286,14 +286,17 @@ class TicketCreate(BaseModel):
     priority: str = "Medium"
 
 
-def scope(user, mine=False):
+def scope(user, mine=False, deleted=False):
+    if deleted and user["role"] != "manager":
+        raise HTTPException(403, "Only managers can view deleted tickets")
+    visibility = "deleted_at IS NOT NULL" if deleted else "deleted_at IS NULL"
     if user["role"] == "manager":
-        return "1=1", []
+        return visibility, []
     if user["role"] == "customer":
-        return "customer_id=?", [user["id"]]
+        return visibility + " AND customer_id=?", [user["id"]]
     if mine:
-        return "agent_id=?", [user["id"]]
-    return "(agent_id=? OR (agent_id IS NULL AND assigned_queue=? AND needs_review=0))", [user["id"],user["queue"]]
+        return visibility + " AND agent_id=?", [user["id"]]
+    return visibility + " AND (agent_id=? OR (agent_id IS NULL AND assigned_queue=? AND needs_review=0))", [user["id"],user["queue"]]
 
 
 def ticket_dict(row):
@@ -303,8 +306,8 @@ def ticket_dict(row):
     return item
 
 
-def retrieve(db, ticket_id, user):
-    where, args = scope(user)
+def retrieve(db, ticket_id, user, include_deleted=False):
+    where, args = ("1=1", []) if include_deleted and user["role"] == "manager" else scope(user)
     row = db.execute(f"SELECT * FROM tickets WHERE id=? AND {where}", [ticket_id,*args]).fetchone()
     if not row:
         raise HTTPException(404, "Ticket not found")
@@ -347,9 +350,9 @@ def create_ticket(ticket: TicketCreate, user=Depends(current_user)):
 @app.get("/api/tickets")
 def list_tickets(status: str | None = None, queue: str | None = None,
                  search: str | None = Query(default=None,max_length=200), mine: bool = False,
-                 limit: int = Query(default=50,ge=1,le=200), offset: int = Query(default=0,ge=0),
+                 limit: int = Query(default=50,ge=1,le=200), offset: int = Query(default=0,ge=0), deleted: bool = False,
                  user=Depends(current_user)):
-    where, args = scope(user,mine)
+    where, args = scope(user,mine,deleted)
     if status:
         where += " AND status=?"; args.append(status)
     if queue:
@@ -367,13 +370,13 @@ def list_tickets(status: str | None = None, queue: str | None = None,
 @app.get("/api/tickets/{ticket_id}")
 def get_ticket(ticket_id: int,user=Depends(current_user)):
     with get_connection() as db:
-        return ticket_dict(retrieve(db,ticket_id,user))
+        return ticket_dict(retrieve(db,ticket_id,user,include_deleted=True))
 
 
 @app.get("/api/tickets/{ticket_id}/history")
 def history(ticket_id: int,user=Depends(current_user)):
     with get_connection() as db:
-        retrieve(db,ticket_id,user)
+        retrieve(db,ticket_id,user,include_deleted=True)
         rows = db.execute("""SELECT e.id,e.event,e.detail,e.created_at,u.name AS actor
                              FROM ticket_events e JOIN users u ON u.id=e.actor_id
                              WHERE e.ticket_id=? ORDER BY e.id DESC""",(ticket_id,)).fetchall()
@@ -413,7 +416,7 @@ def update_ticket(ticket_id: int, body: TicketUpdate, user=Depends(current_user)
                 if row["agent_id"] is not None and row["agent_id"] != user["id"]:
                     raise HTTPException(409,"Ticket already assigned")
                 cursor = db.execute("""UPDATE tickets SET agent_id=?,assigned_agent=?,updated_at=CURRENT_TIMESTAMP
-                                       WHERE id=? AND agent_id IS NULL AND assigned_queue=? AND needs_review=0""",
+                                       WHERE id=? AND deleted_at IS NULL AND agent_id IS NULL AND assigned_queue=? AND needs_review=0""",
                                     (user["id"],user["name"],ticket_id,user["queue"]))
                 if cursor.rowcount != 1:
                     raise HTTPException(409,"Ticket already assigned or moved")
@@ -447,7 +450,7 @@ def update_ticket(ticket_id: int, body: TicketUpdate, user=Depends(current_user)
         if changes:
             fields = ", ".join(f"{k}=?" for k in changes)
             args = [*changes.values(),ticket_id]
-            condition = "id=?"
+            condition = "id=? AND deleted_at IS NULL"
             if user["role"] == "agent":
                 condition += " AND agent_id=?"; args.append(user["id"])
             updated = db.execute(f"UPDATE tickets SET {fields},updated_at=CURRENT_TIMESTAMP WHERE {condition}",args)
@@ -457,6 +460,30 @@ def update_ticket(ticket_id: int, body: TicketUpdate, user=Depends(current_user)
             event(db,ticket_id,user,"updated",detail or "Assignment updated")
         elif not body.claim:
             raise HTTPException(400,"No updates provided")
+        return ticket_dict(retrieve(db,ticket_id,user))
+
+
+@app.post("/api/tickets/{ticket_id}/delete")
+def soft_delete_ticket(ticket_id: int, user=Depends(require_manager)):
+    with get_connection() as db:
+        changed = db.execute(
+            """UPDATE tickets SET deleted_at=CURRENT_TIMESTAMP, deleted_by=?, updated_at=CURRENT_TIMESTAMP
+               WHERE id=? AND deleted_at IS NULL RETURNING id""", (user["id"],ticket_id)).fetchone()
+        if changed is None:
+            raise HTTPException(404,"Active ticket not found")
+        event(db,ticket_id,user,"deleted","Ticket moved to deleted tickets")
+        return ticket_dict(retrieve(db,ticket_id,user,include_deleted=True))
+
+
+@app.post("/api/tickets/{ticket_id}/restore")
+def restore_ticket(ticket_id: int, user=Depends(require_manager)):
+    with get_connection() as db:
+        changed = db.execute(
+            """UPDATE tickets SET deleted_at=NULL, deleted_by=NULL, updated_at=CURRENT_TIMESTAMP
+               WHERE id=? AND deleted_at IS NOT NULL RETURNING id""", (ticket_id,)).fetchone()
+        if changed is None:
+            raise HTTPException(404,"Deleted ticket not found")
+        event(db,ticket_id,user,"restored","Ticket restored")
         return ticket_dict(retrieve(db,ticket_id,user))
 
 
