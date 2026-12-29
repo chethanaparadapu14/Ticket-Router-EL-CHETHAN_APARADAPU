@@ -8,6 +8,7 @@ PASSWORD = "unit-test-password-123"
 @pytest.fixture
 def client(tmp_path, monkeypatch):
     monkeypatch.delenv("DATABASE_URL", raising=False)
+    monkeypatch.delenv("TICKETROUTER_ADMIN_RESET_ID", raising=False)
     monkeypatch.setenv("TICKETROUTER_DB", str(tmp_path / "tickets.db"))
     monkeypatch.setenv("TICKETROUTER_ADMIN_EMAIL", "manager@example.com")
     monkeypatch.setenv("TICKETROUTER_ADMIN_PASSWORD", PASSWORD)
@@ -214,3 +215,26 @@ def test_import_legacy_tickets(client, monkeypatch):
     customer=register(client,email="old@example.com")
     assert client.get("/api/tickets",headers=customer).json()["count"]==0
     assert ticket(client,customer).json()["id"]>25
+
+
+def test_manager_recovery_is_one_time_and_preserves_tickets(client, monkeypatch):
+    from app.auth import bootstrap_manager
+    manager = login(client, "manager@example.com")
+    customer = register(client)
+    item = ticket(client, customer).json()
+    new_password = "recovery-password-456"
+    monkeypatch.setenv("TICKETROUTER_ADMIN_PASSWORD", new_password)
+    # Ordinary restarts must not overwrite a manager's credential.
+    bootstrap_manager()
+    assert client.get("/api/auth/me", headers=manager).status_code == 200
+    monkeypatch.setenv("TICKETROUTER_ADMIN_RESET_ID", "recovery-test-1")
+    bootstrap_manager()
+    assert client.get("/api/auth/me", headers=manager).status_code == 401
+    assert client.post("/api/auth/login", json={"email": "manager@example.com", "password": PASSWORD}).status_code == 401
+    r = client.post("/api/auth/login", json={"email": "manager@example.com", "password": new_password})
+    assert r.status_code == 200
+    recovered = auth(r.json())
+    assert client.get("/api/tickets", headers=recovered).json()["count"] == 1
+    assert client.get(f"/api/tickets/{item['id']}", headers=customer).status_code == 200
+    bootstrap_manager()
+    assert client.get("/api/auth/me", headers=recovered).status_code == 200
